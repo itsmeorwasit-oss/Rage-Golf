@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Neon Marathon Golf: 50 Custom Phases</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #020205;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            color: #ffffff;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        h1 {
+            margin: 5px 0;
+            font-size: 1.6rem;
+            text-transform: uppercase;
+            letter-spacing: 4px;
+            background: linear-gradient(45deg, #ff3366, #00ffff);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        #hud {
+            display: flex;
+            justify-content: space-between;
+            width: 1024px;
+            background: rgba(10, 10, 20, 0.95);
+            padding: 12px 25px;
+            border: 2px solid #221133;
+            border-bottom: none;
+            border-radius: 8px 8px 0 0;
+            font-weight: bold;
+            box-sizing: border-box;
+            font-size: 0.95rem;
+        }
+
+        .hud-item span {
+            margin-left: 5px;
+        }
+
+        #game-container {
+            position: relative;
+            width: 1024px;
+            height: 576px;
+        }
+
+        canvas {
+            border: 2px solid #221133;
+            border-radius: 0 0 8px 8px;
+            display: block;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.8);
+            cursor: crosshair;
+        }
+
+        #controls-tip {
+            margin-top: 8px;
+            font-size: 0.85rem;
+            color: #666688;
+        }
+
+        #credit-tag {
+            margin-top: 10px;
+            font-size: 0.95rem;
+            font-weight: bold;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            background: linear-gradient(45deg, #00ffff, #ff3366);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        #victory-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(4, 4, 10, 0.98);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.3s ease;
+            text-align: center;
+        }
+
+        #victory-screen.active {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .discord-alert {
+            margin-top: 15px;
+            font-size: 1.2rem;
+            color: #5865F2;
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0% { opacity: 0.7; }
+            50% { opacity: 1; }
+            100% { opacity: 0.7; }
+        }
+
+        #btn-restart {
+            margin-top: 25px;
+            padding: 12px 35px;
+            font-size: 1.1rem;
+            font-weight: bold;
+            color: #020206;
+            background: #00ffff;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            text-transform: uppercase;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Neon Marathon: Custom Generation</h1>
+
+    <div id="hud">
+        <div class="hud-item" style="color: #00ffff;">TRIAL:<span id="lbl-level">1</span>/50</div>
+        <div class="hud-item" style="color: #ff3366;">STAGE STROKES:<span id="lbl-strokes">0</span></div>
+        <div class="hud-item" style="color: #ffff00;">TOTAL STROKES:<span id="lbl-total-strokes">0</span></div>
+        <div class="hud-item" style="color: #00ffaa;">TIME:<span id="lbl-timer">00:00.0</span></div>
+    </div>
+
+    <div id="game-container">
+        <canvas id="gameCanvas" width="1024" height="576"></canvas>
+        
+        <div id="victory-screen">
+            <h2 style="font-size: 3rem; color: #00ffaa; margin-bottom: 10px;">GAUNTLET CLEARED</h2>
+            <p style="margin-bottom: 10px; font-size: 1.3rem;">Final Time: <span id="final-time" style="color: #00ffaa; font-weight: bold;">00:00.0</span></p>
+            <p style="margin-bottom: 20px; font-size: 1.3rem;">Final Campaign Score: <span id="final-strokes" style="color: #ff3366; font-weight: bold;">0</span> Strokes</p>
+            <div class="discord-alert">📸 Screenshot this and share it in the discord to get the role!</div>
+            <button id="btn-restart">Begin Anew</button>
+        </div>
+    </div>
+
+    <div id="controls-tip">Drag anywhere to aim • Press <strong>R</strong> to reset to last checkpoint</div>
+    <div id="credit-tag">Made By Thegamemaster09</div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        const lblLevel = document.getElementById('lbl-level');
+        const lblStrokes = document.getElementById('lbl-strokes');
+        const lblTotalStrokes = document.getElementById('lbl-total-strokes');
+        const lblTimer = document.getElementById('lbl-timer');
+        const victoryScreen = document.getElementById('victory-screen');
+        const finalStrokes = document.getElementById('final-strokes');
+        const finalTime = document.getElementById('final-time');
+        const btnRestart = document.getElementById('btn-restart');
+        const hudElement = document.getElementById('hud');
+
+        const GRAVITY = 0.40;
+        const FRICTION = 0.992;
+        const BOUNCE = 0.62;
+        const STOP_SPEED = 0.22;
+        const SUB_STEPS = 12; 
+
+        let currentLevel = 0;
+        let stageStrokes = 0;
+        let totalStrokes = 0;
+        
+        let isAiming = false;
+        let dragStart = { x: 0, y: 0 };
+        let dragCurrent = { x: 0, y: 0 };
+        let ballTrail = [];
+
+        let cameraX = 0;
+        let targetCameraX = 0;
+
+        // Run timer states
+        let startTime = null;
+        let elapsedMilliseconds = 0;
+        let isRunCompleted = false;
+
+        const ball = { x: 100, y: 450, vx: 0, vy: 0, r: 7, isMoving: false };
+        const hole = { x: 0, y: 0, r: 13 };
+        const checkpoint = { x: 100, y: 450 };
+
+        let solids = [];
+        let checkpointsList = [];
+        let mapWidth = 4000;
+        let currentTheme = { bg: '#030307', wall: '#111122', accent: '#00ffff' };
+
+        // --- WEB AUDIO SYNTH ENGINE ---
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        let audioCtx = null;
+
+        function initAudio() {
+            if (!audioCtx) audioCtx = new AudioCtx();
+        }
+
+        function playSound(type) {
+            if (!audioCtx) return;
+            try {
+                let osc = audioCtx.createOscillator();
+                let gain = audioCtx.createGain();
+                let filter = audioCtx.createBiquadFilter();
+                
+                osc.connect(filter);
+                filter.connect(gain);
+                gain.connect(audioCtx.destination);
+
+                let now = audioCtx.currentTime;
+                filter.type = 'lowpass';
+
+                if (type === 'hit') {
+                    osc.type = 'triangle';
+                    filter.frequency.setValueAtTime(220, now);
+                    osc.frequency.setValueAtTime(100, now);
+                    osc.frequency.exponentialRampToValueAtTime(30, now + 0.18);
+                    gain.gain.setValueAtTime(0.35, now);
+                    gain.gain.linearRampToValueAtTime(0, now + 0.18);
+                    osc.start(now); osc.stop(now + 0.18);
+                } else if (type === 'checkpoint') {
+                    osc.type = 'sine';
+                    filter.frequency.setValueAtTime(1000, now);
+                    osc.frequency.setValueAtTime(293.7, now); 
+                    osc.frequency.setValueAtTime(392.0, now + 0.08); 
+                    gain.gain.setValueAtTime(0.12, now);
+                    gain.gain.linearRampToValueAtTime(0, now + 0.22);
+                    osc.start(now); osc.stop(now + 0.22);
+                } else if (type === 'sink') {
+                    osc.type = 'sine';
+                    filter.frequency.setValueAtTime(1200, now);
+                    osc.frequency.setValueAtTime(523.3, now);
+                    osc.frequency.exponentialRampToValueAtTime(1046.5, now + 0.35);
+                    gain.gain.setValueAtTime(0.2, now);
+                    gain.gain.linearRampToValueAtTime(0, now + 0.4);
+                    osc.start(now); osc.stop(now + 0.4);
+                }
+            } catch(e){}
+        }
+
+        function pseudoRandom(seed) {
+            let value = Math.sin(seed) * 10000;
+            return value - Math.floor(value);
+        }
+
+        function updateLevelTheme(levelIdx) {
+            let hue = Math.floor((levelIdx * 137.5) % 360); 
+            currentTheme.bg = `hsl(${hue}, 40%, 4%)`;
+            currentTheme.wall = `hsl(${hue}, 25%, 11%)`;
+            currentTheme.accent = `hsl(${hue}, 100%, 60%)`;
+
+            document.body.style.backgroundColor = currentTheme.bg;
+            canvas.style.borderColor = currentTheme.accent;
+            hudElement.style.borderColor = currentTheme.accent;
+        }
+
+        function formatTime(ms) {
+            let totalSeconds = ms / 1000;
+            let minutes = Math.floor(totalSeconds / 60);
+            let seconds = Math.floor(totalSeconds % 60);
+            let tenths = Math.floor((ms % 1000) / 100);
+            
+            let displayMinutes = minutes < 10 ? '0' + minutes : minutes;
+            let displaySeconds = seconds < 10 ? '0' + seconds : seconds;
+            
+            return `${displayMinutes}:${displaySeconds}.${tenths}`;
+        }
+
+        function generateStage(levelIdx) {
+            solids = [];
+            checkpointsList = [];
+            ballTrail = [];
+            
+            updateLevelTheme(levelIdx);
+            mapWidth = 3400 + (levelIdx * 220); 
+            let seed = (levelIdx + 7) * 311.91;
+
+            solids.push({ x: 0, y: 530, w: mapWidth, h: 50, type: 'wall' }); 
+            solids.push({ x: 0, y: 0, w: mapWidth, h: 25, type: 'wall' });  
+            solids.push({ x: 0, y: 0, w: 25, h: 576, type: 'wall' });        
+            solids.push({ x: mapWidth - 25, y: 0, w: 25, h: 576, type: 'wall' }); 
+
+            let currentX = 360;
+            let obstacleSpacing = 150 + Math.floor(pseudoRandom(seed) * 90) + (levelIdx % 3) * 20;
+
+            while (currentX < mapWidth - 500) {
+                let sSeed = seed + currentX;
+                
+                let blockW = 65 + Math.floor(pseudoRandom(sSeed) * 120);
+                let groundH = 70 + Math.floor(pseudoRandom(sSeed + 1) * 250);
+                let groundY = 530 - groundH;
+
+                let randType = pseudoRandom(sSeed + 2);
+                let blockType = 'wall';
+                if (randType > 0.84) blockType = 'bounce';
+                else if (randType < 0.16 && levelIdx > 1) blockType = 'sand';
+
+                solids.push({ x: currentX, y: groundY, w: blockW, h: groundH, type: blockType });
+
+                let roofH = 50 + Math.floor(pseudoRandom(sSeed + 3) * 210);
+                solids.push({ x: currentX, y: 25, w: blockW, h: roofH, type: 'wall' });
+
+                let currentGap = groundY - (25 + roofH);
+                const TECHNICAL_GAP_LIMIT = 52; 
+
+                if (currentGap < TECHNICAL_GAP_LIMIT) {
+                    let clearance = TECHNICAL_GAP_LIMIT - currentGap;
+                    solids[solids.length - 1].h -= clearance; 
+                }
+
+                if (pseudoRandom(sSeed + 4) > 0.60 && levelIdx > 2) {
+                    let floatingY = 180 + Math.floor(pseudoRandom(sSeed + 5) * 140);
+                    solids.push({ x: currentX + blockW + 25, y: floatingY, w: 55, h: 40, type: 'wall' });
+                }
+
+                if (currentX % 850 < obstacleSpacing + 70) {
+                    checkpointsList.push({ x: Math.floor(currentX + blockW + 40), y: 480 });
+                }
+
+                currentX += blockW + obstacleSpacing;
+            }
+
+            for (let i = solids.length - 1; i >= 0; i--) {
+                if (solids[i].y === 530 && pseudoRandom(seed + i) < 0.15 && levelIdx > 2) {
+                    if (solids[i].x > 450 && solids[i].x < mapWidth - 650) {
+                        solids.splice(i, 1); 
+                    }
+                }
+            }
+
+            ball.x = 100;
+            ball.y = 450;
+            ball.vx = 0;
+            ball.vy = 0;
+            ball.isMoving = false;
+
+            checkpoint.x = ball.x;
+            checkpoint.y = ball.y;
+
+            let finalSafeX = mapWidth - 120;
+            solids.push({ x: finalSafeX - 60, y: 530, w: 150, h: 50, type: 'wall' });
+
+            hole.x = finalSafeX;
+            hole.y = 516;
+
+            cameraX = 0;
+            targetCameraX = 0;
+        }
+
+        function loadStage(idx) {
+            if (idx >= 50) {
+                endGame();
+                return;
+            }
+            currentLevel = idx;
+            stageStrokes = 0;
+            generateStage(currentLevel);
+            updateUI();
+        }
+
+        function updateUI() {
+            lblLevel.textContent = currentLevel + 1;
+            lblStrokes.textContent = stageStrokes;
+            lblTotalStrokes.textContent = totalStrokes;
+        }
+
+        function respawnAtCheckpoint() {
+            ball.x = checkpoint.x;
+            ball.y = checkpoint.y;
+            ball.vx = 0;
+            ball.vy = 0;
+            ball.isMoving = false;
+            ballTrail = [];
+        }
+
+        function endGame() {
+            isRunCompleted = true;
+            finalStrokes.textContent = totalStrokes;
+            finalTime.textContent = formatTime(elapsedMilliseconds);
+            victoryScreen.classList.add('active');
+        }
+
+        function restartGame() {
+            totalStrokes = 0;
+            startTime = null;
+            elapsedMilliseconds = 0;
+            isRunCompleted = false;
+            victoryScreen.classList.remove('active');
+            loadStage(0);
+        }
+
+        function resolvePhysics(dx, dy) {
+            let sx = dx / SUB_STEPS;
+            let sy = dy / SUB_STEPS;
+
+            for (let step = 0; step < SUB_STEPS; step++) {
+                ball.x += sx;
+                ball.y += sy;
+
+                solids.forEach(s => {
+                    let cx = Math.max(s.x, Math.min(ball.x, s.x + s.w));
+                    let cy = Math.max(s.y, Math.min(ball.y, s.y + s.h));
+
+                    let diffX = ball.x - cx;
+                    let diffY = ball.y - cy;
+                    let dist = Math.hypot(diffX, diffY);
+
+                    if (dist < ball.r && dist > 0) {
+                        let overlap = ball.r - dist;
+                        let nx = diffX / dist;
+                        let ny = diffY / dist;
+
+                        ball.x += nx * overlap;
+                        ball.y += ny * overlap;
+
+                        if (s.type === 'sand') {
+                            ball.vx *= 0.35;
+                            ball.vy *= 0.35;
+                            return;
+                        }
+
+                        let curBounce = s.type === 'bounce' ? 1.45 : BOUNCE;
+
+                        if (Math.abs(nx) > Math.abs(ny)) {
+                            ball.vx = -ball.vx * curBounce;
+                        } else {
+                            ball.vy = -ball.vy * curBounce;
+                            if (ny < 0) ball.vx *= FRICTION;
+                        }
+                    }
+                });
+            }
+        }
+
+        function update() {
+            // Track run time engine
+            if (startTime !== null && !isRunCompleted) {
+                elapsedMilliseconds = Date.now() - startTime;
+                lblTimer.textContent = formatTime(elapsedMilliseconds);
+            }
+
+            if (ball.isMoving) {
+                ball.vy += GRAVITY;
+                resolvePhysics(ball.vx, ball.vy);
+
+                ballTrail.push({ x: ball.x, y: ball.y });
+                if (ballTrail.length > 15) ballTrail.shift();
+
+                if (Math.hypot(ball.vx, ball.vy) < STOP_SPEED && Math.abs(ball.vy) < 0.5) {
+                    ball.vx = 0;
+                    ball.vy = 0;
+                    ball.isMoving = false;
+                }
+
+                if (ball.y > canvas.height + 60) {
+                    respawnAtCheckpoint();
+                }
+            }
+
+            checkpointsList.forEach(cp => {
+                if (Math.abs(ball.x - cp.x) < 35 && Math.abs(ball.y - cp.y) < 60) {
+                    if (checkpoint.x !== cp.x || checkpoint.y !== cp.y) {
+                        checkpoint.x = cp.x;
+                        checkpoint.y = cp.y;
+                        playSound('checkpoint'); 
+                    }
+                }
+            });
+
+            targetCameraX = ball.x - canvas.width / 3;
+            cameraX += (targetCameraX - cameraX) * 0.1;
+            cameraX = Math.max(0, Math.min(cameraX, mapWidth - canvas.width));
+
+            if (Math.hypot(ball.x - hole.x, ball.y - hole.y) < hole.r) {
+                if (Math.hypot(ball.vx, ball.vy) < 3.8) {
+                    playSound('sink'); 
+                    loadStage(currentLevel + 1);
+                }
+            }
+        }
+
+        function draw() {
+            ctx.fillStyle = currentTheme.bg;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.save();
+            ctx.translate(-Math.floor(cameraX), 0);
+
+            solids.forEach(s => {
+                if (s.type === 'wall') {
+                    ctx.fillStyle = currentTheme.wall;
+                    ctx.strokeStyle = currentTheme.accent;
+                    ctx.lineWidth = 2;
+                    ctx.fillRect(s.x, s.y, s.w, s.h);
+                    ctx.strokeRect(s.x, s.y, s.w, s.h);
+                } else if (s.type === 'bounce') {
+                    ctx.fillStyle = '#00ffff';
+                    ctx.fillRect(s.x, s.y, s.w, s.h);
+                } else if (s.type === 'sand') {
+                    ctx.fillStyle = '#ff9900';
+                    ctx.fillRect(s.x, s.y, s.w, s.h);
+                }
+            });
+
+            checkpointsList.forEach(cp => {
+                let isReached = (checkpoint.x === cp.x && checkpoint.y === cp.y);
+                ctx.fillStyle = isReached ? '#00ffaa' : '#333355';
+                ctx.fillRect(cp.x - 2, cp.y - 20, 4, 30);
+                ctx.beginPath();
+                ctx.moveTo(cp.x + 2, cp.y - 20);
+                ctx.lineTo(cp.x + 15, cp.y - 13);
+                ctx.lineTo(cp.x + 2, cp.y - 6);
+                ctx.fill();
+            });
+
+            ctx.fillStyle = '#000000';
+            ctx.strokeStyle = currentTheme.accent;
+            ctx.beginPath();
+            ctx.arc(hole.x, hole.y, hole.r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.strokeStyle = currentTheme.accent;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(hole.x, hole.y);
+            ctx.lineTo(hole.x, hole.y - 40);
+            ctx.stroke();
+            ctx.fillStyle = '#ff3366';
+            ctx.fillRect(hole.x, hole.y - 40, 20, 12);
+
+            ballTrail.forEach((pt, index) => {
+                ctx.fillStyle = currentTheme.accent;
+                ctx.globalAlpha = index / ballTrail.length * 0.3;
+                ctx.beginPath();
+                ctx.arc(pt.x, pt.y, ball.r * 0.85, 0, Math.PI * 2);
+                ctx.fill();
+            });
+            ctx.globalAlpha = 1.0;
+
+            if (isAiming) {
+                let dx = dragStart.x - dragCurrent.x;
+                let dy = dragStart.y - dragCurrent.y;
+                let power = Math.min(Math.hypot(dx, dy), 180);
+                let angle = Math.atan2(dy, dx);
+
+                ctx.strokeStyle = '#ff3366';
+                ctx.lineWidth = 3;
+                ctx.setLineDash([5, 4]);
+                ctx.beginPath();
+                ctx.moveTo(ball.x, ball.y);
+                ctx.lineTo(ball.x + Math.cos(angle) * power, ball.y + Math.sin(angle) * power);
+                ctx.stroke();
+                ctx.setLineDash([]);
+            }
+
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.restore();
+        }
+
+        window.addEventListener('mousedown', (e) => {
+            initAudio();
+            // Start the running timer on the very first strike interaction
+            if (startTime === null) {
+                startTime = Date.now();
+            }
+
+            if (ball.isMoving || victoryScreen.classList.contains('active')) return;
+            isAiming = true;
+            dragStart = { x: e.clientX, y: e.clientY };
+            dragCurrent = { x: e.clientX, y: e.clientY };
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            if (isAiming) dragCurrent = { x: e.clientX, y: e.clientY };
+        });
+
+        window.addEventListener('mouseup', () => {
+            if (!isAiming) return;
+            isAiming = false;
+
+            let dx = dragStart.x - dragCurrent.x;
+            let dy = dragStart.y - dragCurrent.y;
+            let power = Math.min(Math.hypot(dx, dy), 180);
+            let angle = Math.atan2(dy, dx);
+
+            if (power > 6) {
+                ball.vx = Math.cos(angle) * power * 0.125;
+                ball.vy = Math.sin(angle) * power * 0.125;
+                ball.isMoving = true;
+
+                playSound('hit'); 
+                stageStrokes++;
+                totalStrokes++;
+                updateUI();
+            }
+        });
+
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'r' || e.key === 'R') respawnAtCheckpoint();
+        });
+
+        btnRestart.addEventListener('click', restartGame);
+
+        function gameLoop() {
+            update();
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        loadStage(0);
+        gameLoop();
+    </script>
+</body>
+</html>
+
